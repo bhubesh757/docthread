@@ -1,0 +1,10 @@
+# Review owners. A pull request touching these paths needs a review from the listed owner
+# (turn on "Require review from Code Owners" in branch protection).
+*                                   @bhubesh757
+/src/docthread/guardrails/              @bhubesh757
+/src/docthread/auth/                    @bhubesh757
+/src/docthread/prompts/                 @bhubesh757
+/data/eval/                         @bhubesh757
+/deploy/                            @bhubesh757
+/.github/                           @bhubesh757
+/SECURITY.md                        @bhubesh757

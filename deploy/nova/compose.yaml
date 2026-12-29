@@ -1,0 +1,102 @@
+# Home-server stack: API, worker and scheduler with PostgreSQL, Redis and Qdrant, published through a
+# Cloudflare quick tunnel. Only the API is reachable from outside; the data stores have no host ports.
+# Secrets live in deploy/nova/.env on the server (see .env.example).
+name: docthread
+
+x-app: &app
+  env_file: [.env]
+  environment:
+    DOCTHREAD_ENV: prod
+    DOCTHREAD_DATA_DIR: /data
+    DOCTHREAD_DATABASE_URL: postgresql://docthread:${POSTGRES_PASSWORD}@postgres:5432/docthread
+    DOCTHREAD_REDIS_URL: redis://redis:6379/0
+    DOCTHREAD_VECTOR_STORE: qdrant
+    DOCTHREAD_VECTOR_URL: http://qdrant:6333
+    DOCTHREAD_QUEUE_BACKEND: rq
+    DOCTHREAD_SESSION_STORE: redis
+  read_only: true
+  tmpfs: ["/tmp"]
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: ["ALL"]
+  restart: unless-stopped
+  volumes: ["app-data:/data"]
+  depends_on:
+    postgres: {condition: service_healthy}
+    redis: {condition: service_healthy}
+    qdrant: {condition: service_healthy}
+
+services:
+  api:
+    <<: *app
+    image: ghcr.io/bhubesh757/docthread-api:${TAG:-main}
+    mem_limit: 700m
+    ports: ["127.0.0.1:8100:8000"]
+    networks: [default, llm]
+
+  worker:
+    <<: *app
+    image: ghcr.io/bhubesh757/docthread-worker:${TAG:-main}
+    mem_limit: 500m
+    networks: [default, llm]
+
+  scheduler:
+    <<: *app
+    image: ghcr.io/bhubesh757/docthread-api:${TAG:-main}
+    command: ["docthread", "scheduler"]
+    mem_limit: 300m
+    healthcheck: {disable: true}
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: docthread
+      POSTGRES_DB: docthread
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: ["pg-data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U docthread -d docthread"]
+      interval: 5s
+      retries: 20
+    mem_limit: 400m
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: ["redis-data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 20
+    mem_limit: 200m
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:v1.12.5
+    volumes: ["qdrant-data:/qdrant/storage"]
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333'"]
+      interval: 5s
+      retries: 20
+    mem_limit: 500m
+    restart: unless-stopped
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    command: ["tunnel", "--no-autoupdate", "--url", "http://api:8000"]
+    depends_on:
+      api: {condition: service_healthy}
+    restart: unless-stopped
+
+networks:
+  default:
+  # The FreeLLMAPI container on the same server, for model calls.
+  llm:
+    name: freellmapi_default
+    external: true
+
+volumes:
+  app-data:
+  pg-data:
+  redis-data:
+  qdrant-data:

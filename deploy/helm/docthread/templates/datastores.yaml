@@ -1,0 +1,98 @@
+{{- /*
+Optional bundled Postgres (pgvector), Redis and Qdrant as simple single-replica StatefulSets.
+They are OFF by default: for production use managed services (RDS/Cloud SQL/Azure Database, ElastiCache/Memorystore,
+Qdrant Cloud) or dedicated operators, and pass their URLs through the Secret.
+*/ -}}
+{{- range $name := list "postgresql" "redis" "qdrant" }}
+{{- $s := index $.Values $name }}
+{{- if $s.enabled }}
+{{- $ctx := dict "root" $ "component" $name }}
+{{- $full := include "docthread.componentName" $ctx }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "docthread.componentLabels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "docthread.componentSelector" $ctx | nindent 4 }}
+  ports:
+    - {name: tcp, port: {{ $s.port }}, targetPort: {{ $s.port }}, protocol: TCP}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $full }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "docthread.componentLabels" $ctx | nindent 4 }}
+spec:
+  serviceName: {{ $full }}
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "docthread.componentSelector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "docthread.componentLabels" $ctx | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        {{- $psc := deepCopy $s.podSecurityContext }}
+        {{- if $.Values.openshift }}{{- $_ := unset $psc "runAsUser" }}{{- $_ := unset $psc "runAsGroup" }}{{- $_ := unset $psc "fsGroup" }}{{- end }}
+        {{- toYaml $psc | nindent 8 }}
+      containers:
+        - name: {{ $name }}
+          image: "{{ $s.image.repository }}:{{ $s.image.tag }}"
+          imagePullPolicy: IfNotPresent
+          {{- with $s.args }}
+          args: {{ toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if eq $name "postgresql" }}
+          env:
+            - {name: POSTGRES_USER, value: docthread}
+            - {name: POSTGRES_DB, value: docthread}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: {{ include "docthread.secretName" $ }}, key: POSTGRES_PASSWORD}
+          {{- end }}
+          ports:
+            - {name: tcp, containerPort: {{ $s.port }}, protocol: TCP}
+          {{- with $s.readinessProbe }}
+          readinessProbe: {{ toYaml . | nindent 12 }}
+          {{- end }}
+          resources: {{ toYaml $s.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+            seccompProfile: {type: RuntimeDefault}
+          volumeMounts:
+            - {name: data, mountPath: {{ $s.dataPath }}}
+            {{- range $i, $p := $s.writablePaths }}
+            - {name: tmp-{{ $i }}, mountPath: {{ $p }}}
+            {{- end }}
+      volumes:
+        {{- range $i, $p := $s.writablePaths }}
+        - name: tmp-{{ $i }}
+          emptyDir: {}
+        {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with ($s.persistence.storageClass | default $.Values.persistence.storageClass) }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $s.persistence.size }}
+{{- end }}
+{{- end }}

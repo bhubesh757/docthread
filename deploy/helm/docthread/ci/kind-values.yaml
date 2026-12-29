@@ -1,0 +1,24 @@
+# Used by chart-testing on a kind cluster in CI: locally built images, mock mode, tiny resources.
+image: {repository: docthread-api, tag: ci, pullPolicy: Never}
+config: {DOCTHREAD_ENV: dev, DOCTHREAD_MODE: mock}
+api:
+  replicaCount: 1
+  autoscaling: {enabled: false}
+  pdb: {enabled: false}
+  resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 1Gi}}
+worker:
+  image: {repository: docthread-worker, tag: ci, pullPolicy: Never}
+  resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 1Gi}}
+scheduler:
+  resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 512Mi}}
+web:
+  replicaCount: 1
+  image: {repository: docthread-web, tag: ci, pullPolicy: Never}
+  pdb: {enabled: false}
+mcp:
+  resources: {requests: {cpu: 10m, memory: 64Mi}, limits: {memory: 512Mi}}
+topologySpread: {enabled: false}
+networkPolicy: {enabled: false}
+monitoring:
+  serviceMonitor: {enabled: false}
+  prometheusRule: {enabled: false}

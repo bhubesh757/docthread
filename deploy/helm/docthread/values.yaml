@@ -1,0 +1,357 @@
+# DocThread Helm chart values. Every key is explained; see docs/21-deploy-kubernetes-byoc.md for a walkthrough.
+# Examples: values-dev.yaml (laptop / kind / k3d) and values-production.yaml (EKS / AKS / GKE / on-prem).
+
+global:
+  # Prefix every image with a private registry mirror, e.g. "registry.internal.example.com".
+  imageRegistry: ""
+
+nameOverride: ""
+fullnameOverride: ""
+commonLabels: {}
+
+# Default image for the Python components (api, worker, scheduler, mcp). Components can override any field.
+image:
+  repository: ghcr.io/bhubesh757/docthread-api
+  tag: ""            # empty = chart appVersion
+  digest: ""         # pin by digest in production, e.g. sha256:...
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Set true on OpenShift: removes fixed runAsUser/fsGroup so the restricted SCC can assign a random UID.
+openshift: false
+
+serviceAccount:
+  create: true
+  name: ""
+  # IRSA (EKS) / Workload Identity (GKE, AKS) annotations go here, e.g.
+  # eks.amazonaws.com/role-arn: arn:aws:iam::111122223333:role/docthread
+  annotations: {}
+  automountServiceAccountToken: false
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: {type: RuntimeDefault}
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  privileged: false
+  capabilities: {drop: [ALL]}
+  seccompProfile: {type: RuntimeDefault}
+
+priorityClassName: ""
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpread:
+  enabled: true
+
+# Non-secret settings, rendered into a ConfigMap and loaded as environment variables (see src/docthread/config.py).
+config:
+  DOCTHREAD_ENV: prod
+  DOCTHREAD_MODE: mock
+  DOCTHREAD_LOG_LEVEL: INFO
+  DOCTHREAD_LOG_JSON: "true"
+  DOCTHREAD_DATA_DIR: /data
+  DOCTHREAD_LLM_PROVIDER: fake
+  DOCTHREAD_LLM_MODEL: gpt-4o-mini
+  DOCTHREAD_EMBEDDING_PROVIDER: hash
+  DOCTHREAD_VECTOR_STORE: memory
+  DOCTHREAD_QUEUE_BACKEND: thread
+  DOCTHREAD_SESSION_STORE: sqlite
+  DOCTHREAD_GUARDRAILS_ENABLED: "true"
+  DOCTHREAD_RATE_LIMIT_PER_MINUTE: "60"
+  DOCTHREAD_TENANT_DAILY_COST_USD: "50"
+  DOCTHREAD_METRICS_ENABLED: "true"
+
+# Secret settings. Choose ONE way:
+#   a) secrets.existingSecret: name of a Secret you created (kubectl create secret generic ...)   <- simplest safe option
+#   b) externalSecrets.enabled: sync from Vault / AWS Secrets Manager / GCP / Azure Key Vault     <- best for production
+#   c) secrets.values: the chart creates the Secret; empty values for JWT/bootstrap/postgres keys are generated once
+secrets:
+  existingSecret: ""
+  create: true
+  values:
+    DOCTHREAD_JWT_SECRET: ""
+    DOCTHREAD_BOOTSTRAP_ADMIN_KEY: ""
+    DOCTHREAD_LLM_API_KEY: ""
+    DOCTHREAD_DATABASE_URL: ""     # postgresql://user:pass@host:5432/docthread
+    DOCTHREAD_REDIS_URL: ""        # redis://:pass@host:6379/0
+    DOCTHREAD_VECTOR_URL: ""       # http://qdrant:6333 or the pgvector DSN
+    POSTGRES_PASSWORD: ""      # only used by the bundled postgresql
+
+externalSecrets:
+  enabled: false
+  refreshInterval: 1h
+  secretStoreRef:
+    name: ""
+    kind: ClusterSecretStore
+  # One entry per key, e.g. {secretKey: DOCTHREAD_LLM_API_KEY, remoteRef: {key: docthread/prod, property: llm_api_key}}
+  data: []
+  dataFrom: []
+
+extraEnv: []
+
+# ------------------------------------------------------------------ components
+api:
+  enabled: true
+  replicaCount: 2
+  image: {}
+  command: ["uvicorn"]
+  args: ["--factory", "docthread.api.app:create_app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers",
+         "--no-server-header"]
+  port: 8000
+  service: {type: ClusterIP, annotations: {}}
+  writablePaths: [/tmp]
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  startupProbe:
+    httpGet: {path: /healthz, port: http}
+    periodSeconds: 5
+    failureThreshold: 30
+  livenessProbe:
+    httpGet: {path: /healthz, port: http}
+    periodSeconds: 15
+    timeoutSeconds: 3
+    failureThreshold: 3
+  readinessProbe:
+    httpGet: {path: /readyz, port: http}
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 3
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+  podAnnotations: {}
+  podLabels: {}
+
+worker:
+  enabled: true
+  replicaCount: 1
+  image:
+    repository: ghcr.io/bhubesh757/docthread-worker
+  command: ["python", "-m", "docthread.workers.worker"]
+  args: []
+  port: null
+  writablePaths: [/tmp]
+  terminationGracePeriodSeconds: 120   # let a running ingestion job finish
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  livenessProbe:
+    exec: {command: ["python", "-c", "import docthread.workers"]}
+    periodSeconds: 60
+    timeoutSeconds: 10
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 75
+  # KEDA scales on the Redis queue length (needs KEDA installed and DOCTHREAD_QUEUE_BACKEND=rq).
+  keda:
+    enabled: false
+    minReplicas: 0
+    maxReplicas: 10
+    listName: rq:queue:docthread
+    listLength: "10"
+    authenticationRef: {}
+  pdb:
+    enabled: false
+    maxUnavailable: 1
+
+scheduler:
+  enabled: true
+  mode: deployment          # deployment (long-running loop) | cronjob (run once per schedule)
+  replicaCount: 1
+  image: {}
+  command: ["docthread", "scheduler"]
+  args: []
+  port: null
+  schedule: "*/15 * * * *"
+  cronCommand: ["docthread", "scheduler", "--once"]
+  writablePaths: [/tmp]
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 512Mi}
+  autoscaling: {enabled: false}
+  pdb: {enabled: false}
+
+web:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: ghcr.io/bhubesh757/docthread-web
+  command: []
+  args: []
+  port: 8080
+  service: {type: ClusterIP, annotations: {}}
+  writablePaths: [/tmp, /var/cache/nginx, /var/run]
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {memory: 256Mi}
+  livenessProbe:
+    httpGet: {path: /app/, port: http}
+    periodSeconds: 20
+  readinessProbe:
+    httpGet: {path: /app/, port: http}
+    periodSeconds: 10
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: true
+    minAvailable: 1
+
+mcp:
+  enabled: true
+  replicaCount: 1
+  image: {}
+  command: ["docthread", "mcp", "--http", "--host", "0.0.0.0", "--port", "8765"]
+  args: []
+  port: 8765
+  service: {type: ClusterIP, annotations: {}}
+  writablePaths: [/tmp]
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {memory: 512Mi}
+  livenessProbe:
+    tcpSocket: {port: http}
+    periodSeconds: 20
+  readinessProbe:
+    tcpSocket: {port: http}
+    periodSeconds: 10
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    enabled: false
+    maxUnavailable: 1
+
+# Volume for /data on the api pod. Only needed when you run on SQLite + memory vectors (trials).
+persistence:
+  enabled: false
+  size: 5Gi
+  storageClass: ""
+  emptyDirSizeLimit: 1Gi
+
+# ------------------------------------------------------------------ edge
+ingress:
+  enabled: false
+  className: nginx            # nginx, traefik, alb, azure-application-gateway, gce, openshift-default ...
+  hosts: [docthread.example.com]
+  annotations: {}
+  exposeMcp: false
+  tls:
+    enabled: false
+    secretName: ""
+  certManager:
+    enabled: false
+    clusterIssuer: letsencrypt-prod
+
+networkPolicy:
+  enabled: true
+  # Namespace (and optionally pods) of your ingress controller
+  ingressControllerNamespaceLabels:
+    kubernetes.io/metadata.name: ingress-nginx
+  ingressControllerPodLabels: {}
+  # Namespace of Prometheus (scrapes api /metrics)
+  monitoringNamespaceLabels:
+    kubernetes.io/metadata.name: monitoring
+  # CIDRs of external Postgres / Redis / vector DB, e.g. [10.20.0.0/16]
+  dataStoreCIDRs: []
+  dataStorePorts: [5432, 6379, 6333, 6334, 8000]
+  # Outbound HTTPS to LLM APIs, the OIDC issuer and web search.
+  llmEgress:
+    enabled: true
+    cidrs: ["0.0.0.0/0"]
+    except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.169.254/32]
+    ports: [443]
+  extraIngress: []
+  extraEgress: []
+
+# ------------------------------------------------------------------ monitoring (kube-prometheus-stack)
+monitoring:
+  forceCRDs: false            # render ServiceMonitor/PrometheusRule even if the CRDs are not detected
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    labels: {}                # e.g. {release: kube-prometheus-stack} if your Prometheus selects by label
+  prometheusRule:
+    enabled: true
+    labels: {}
+    dailyCostBudgetUSD: 50
+  grafanaDashboards:
+    enabled: true
+    namespace: ""             # namespace the Grafana sidecar watches (default: release namespace)
+    label: grafana_dashboard
+    labelValue: "1"
+    folder: DocThread
+
+# ------------------------------------------------------------------ optional bundled data stores (off by default)
+postgresql:
+  enabled: false
+  image: {repository: pgvector/pgvector, tag: pg16}
+  port: 5432
+  dataPath: /var/lib/postgresql/data
+  writablePaths: [/var/run/postgresql, /tmp]
+  podSecurityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, fsGroup: 999,
+                       seccompProfile: {type: RuntimeDefault}}
+  readinessProbe:
+    exec: {command: ["pg_isready", "-U", "docthread", "-d", "docthread"]}
+    periodSeconds: 10
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  persistence: {size: 20Gi, storageClass: ""}
+
+redis:
+  enabled: false
+  image: {repository: redis, tag: 7.4-alpine}
+  port: 6379
+  dataPath: /data
+  args: ["redis-server", "--appendonly", "yes"]
+  writablePaths: [/tmp]
+  podSecurityContext: {runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, fsGroup: 999,
+                       seccompProfile: {type: RuntimeDefault}}
+  readinessProbe:
+    exec: {command: ["redis-cli", "ping"]}
+    periodSeconds: 10
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  persistence: {size: 5Gi, storageClass: ""}
+
+qdrant:
+  enabled: false
+  image: {repository: qdrant/qdrant, tag: v1.12.5-unprivileged}
+  port: 6333
+  dataPath: /qdrant/storage
+  writablePaths: [/qdrant/snapshots, /tmp]
+  podSecurityContext: {runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000,
+                       seccompProfile: {type: RuntimeDefault}}
+  readinessProbe:
+    httpGet: {path: /readyz, port: 6333}
+    periodSeconds: 10
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {memory: 2Gi}
+  persistence: {size: 20Gi, storageClass: ""}
+
+tests:
+  image: curlimages/curl:8.11.0

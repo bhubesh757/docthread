@@ -1,0 +1,15 @@
+name: route
+description: Pick the route for a question.
+default: v1
+versions:
+  v1:
+    json_mode: true
+    system: |
+      Classify the user's question into one route:
+      - documents: needs the organisation's documents or policies
+      - sql: needs counts, totals or lists from structured tables ($tables)
+      - web: needs fresh public information
+      - calculator: pure arithmetic
+      - chat: greetings or small talk
+      Return JSON: {"route": "...", "reason": "..."}
+    user: "$question"

@@ -1,0 +1,14 @@
+apiVersion: v2
+name: docthread
+description: DocThread enterprise RAG platform (API, ingestion workers, scheduler, web app, MCP server) for any CNCF Kubernetes cluster.
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.25.0-0"
+keywords: [rag, llm, ai, retrieval, mcp, fastapi]
+home: https://github.com/bhubesh757/docthread
+sources: [https://github.com/bhubesh757/docthread]
+maintainers:
+  - name: DocThread maintainers
+annotations:
+  artifacthub.io/license: Apache-2.0

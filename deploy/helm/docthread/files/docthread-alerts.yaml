@@ -1,0 +1,104 @@
+# DocThread SLO and AI-quality alerts. Plain Prometheus rule format: loaded by the compose Prometheus and wrapped
+# in a PrometheusRule by the Helm chart (deploy/helm/docthread/files/docthread-alerts.yaml is a copy; run `make dashboards`).
+# Every alert has a runbook section in docs/16-observability-grafana.md.
+groups:
+  - name: docthread-slo
+    rules:
+      - alert: DocThreadHighLatencyP95
+        expr: histogram_quantile(0.95, sum by (le) (rate(docthread_http_request_duration_seconds_bucket[5m]))) > 4
+        for: 10m
+        labels: {severity: warning, team: docthread}
+        annotations:
+          summary: "p95 API latency is {{ $value | humanizeDuration }} (SLO 4s)"
+          description: "Check the 'Pipeline stage latency' panel to see which stage is slow (usually generate or rerank)."
+          runbook_url: "docs/16-observability-grafana.md#docthreadhighlatencyp95"
+      - alert: DocThreadHigh5xxRate
+        expr: |
+          sum(rate(docthread_http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(docthread_http_requests_total[5m])), 1e-9) > 0.02
+        for: 5m
+        labels: {severity: critical, team: docthread}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of requests fail with 5xx (SLO 2%)"
+          description: "Look at api logs by request_id and at LLM calls by status; provider outages show as 502/503."
+          runbook_url: "docs/16-observability-grafana.md#docthreadhigh5xxrate"
+      - alert: DocThreadQueueStale
+        expr: max(docthread_queue_oldest_job_age_seconds) > 600
+        for: 5m
+        labels: {severity: warning, team: docthread}
+        annotations:
+          summary: "Oldest ingestion job has waited {{ $value | humanizeDuration }}"
+          description: "Workers are down or too few. Check worker pods and scale them (KEDA or replicas)."
+          runbook_url: "docs/16-observability-grafana.md#docthreadqueuestale"
+
+  - name: docthread-llm
+    rules:
+      - alert: DocThreadCircuitOpen
+        expr: max by (model) (docthread_circuit_state) == 2
+        for: 2m
+        labels: {severity: warning, team: docthread}
+        annotations:
+          summary: "Circuit breaker open for model {{ $labels.model }}"
+          description: "Calls to this model are skipped and traffic uses the fallback chain. Check the provider status page and API key."
+          runbook_url: "docs/16-observability-grafana.md#docthreadcircuitopen"
+      - alert: DocThreadCostBurnAboveBudget
+        expr: sum by (tenant) (rate(docthread_llm_cost_usd_total[1h])) * 86400 > 50
+        for: 15m
+        labels: {severity: warning, team: docthread}
+        annotations:
+          summary: "Tenant {{ $labels.tenant }} is spending at {{ $value | printf \"%.2f\" }} USD/day (budget 50)"
+          description: "At this pace the tenant hits DOCTHREAD_TENANT_DAILY_COST_USD before the day ends. Check for loops, abuse or a bigger model."
+          runbook_url: "docs/16-observability-grafana.md#docthreadcostburnabovebudget"
+
+  - name: docthread-ai-quality
+    rules:
+      - alert: DocThreadGuardrailBlockSpike
+        expr: |
+          sum(rate(docthread_guardrail_events_total{action="block"}[5m])) > 0.05
+          and
+          sum(rate(docthread_guardrail_events_total{action="block"}[5m]))
+            > 3 * sum(rate(docthread_guardrail_events_total{action="block"}[6h]))
+        for: 5m
+        labels: {severity: warning, team: docthread, category: security}
+        annotations:
+          summary: "Guardrail blocks tripled versus the 6h average"
+          description: "Possible prompt-injection or jailbreak campaign. Group by category in the AI Quality and Safety dashboard and review the audit log."
+          runbook_url: "docs/16-observability-grafana.md#docthreadguardrailblockspike"
+      - alert: DocThreadGroundingLow
+        expr: histogram_quantile(0.5, sum by (le) (rate(docthread_grounding_score_bucket[30m]))) < 0.5
+        for: 30m
+        labels: {severity: warning, team: docthread}
+        annotations:
+          summary: "Median grounding score is {{ $value | printf \"%.2f\" }} (expected >= 0.5)"
+          description: "Answers are less backed by sources. Check recent prompt or model changes and retrieval top score."
+          runbook_url: "docs/16-observability-grafana.md#docthreadgroundinglow"
+      - alert: DocThreadEvalBelowGate
+        expr: |
+          docthread_eval_score{metric="hit_rate"} < 0.8
+          or docthread_eval_score{metric="faithfulness"} < 0.7
+          or docthread_eval_score{metric="refusal_accuracy"} < 0.8
+        for: 5m
+        labels: {severity: warning, team: docthread}
+        annotations:
+          summary: "Eval {{ $labels.metric }} is {{ $value | printf \"%.2f\" }}, below the release gate"
+          description: "The latest scheduled evaluation failed the quality gate (data/eval/thresholds.yaml)."
+          runbook_url: "docs/16-observability-grafana.md#docthreadevalbelowgate"
+      - alert: DocThreadEvalScoreDrop
+        expr: docthread_eval_score < (max_over_time(docthread_eval_score[7d]) - 0.1)
+        for: 5m
+        labels: {severity: warning, team: docthread}
+        annotations:
+          summary: "Eval {{ $labels.metric }} dropped more than 0.1 below its 7-day best"
+          description: "Compare the last two eval reports (GET /v1/eval/runs) to find the questions that regressed."
+          runbook_url: "docs/16-observability-grafana.md#docthreadevalscoredrop"
+      - alert: DocThreadNegativeFeedbackHigh
+        expr: |
+          sum(increase(docthread_feedback_total{rating="down"}[1h]))
+            / clamp_min(sum(increase(docthread_feedback_total[1h])), 1) > 0.3
+          and sum(increase(docthread_feedback_total[1h])) >= 10
+        for: 15m
+        labels: {severity: warning, team: docthread}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of feedback is thumbs down"
+          description: "Read the comments on down-voted answers (admin feedback view) and add failing questions to the golden set."
+          runbook_url: "docs/16-observability-grafana.md#docthreadnegativefeedbackhigh"

@@ -1,0 +1,58 @@
+{{- /*
+Prometheus Operator objects (kube-prometheus-stack). Rendered only when the CRDs exist in the cluster, or when
+monitoring.forceCRDs=true (useful for `helm template`). Dashboards are a plain ConfigMap that the Grafana
+sidecar picks up by label.
+*/ -}}
+{{- $hasCRDs := or .Values.monitoring.forceCRDs (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor") }}
+{{- if and .Values.monitoring.serviceMonitor.enabled $hasCRDs .Values.api.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "docthread.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "docthread.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.serviceMonitor.labels }}{{ toYaml . | nindent 4 }}{{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "docthread.componentSelector" (dict "root" $ "component" "api") | nindent 6 }}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.monitoring.serviceMonitor.interval }}
+      scrapeTimeout: 10s
+{{- end }}
+{{- if and .Values.monitoring.prometheusRule.enabled $hasCRDs }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "docthread.fullname" . }}-alerts
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "docthread.labels" . | nindent 4 }}
+    {{- with .Values.monitoring.prometheusRule.labels }}{{ toYaml . | nindent 4 }}{{- end }}
+spec:
+  {{- $rules := .Files.Get "files/docthread-alerts.yaml" | fromYaml }}
+  {{- $budget := toString .Values.monitoring.prometheusRule.dailyCostBudgetUSD }}
+  {{- toYaml $rules | replace "* 86400 > 50" (printf "* 86400 > %s" $budget) | replace "(budget 50)" (printf "(budget %s)" $budget) | nindent 2 }}
+{{- end }}
+{{- if .Values.monitoring.grafanaDashboards.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "docthread.fullname" . }}-dashboards
+  namespace: {{ .Values.monitoring.grafanaDashboards.namespace | default .Release.Namespace }}
+  labels:
+    {{- include "docthread.labels" . | nindent 4 }}
+    {{ .Values.monitoring.grafanaDashboards.label }}: {{ .Values.monitoring.grafanaDashboards.labelValue | quote }}
+  annotations:
+    grafana_folder: {{ .Values.monitoring.grafanaDashboards.folder | quote }}
+data:
+  {{- range $path, $_ := .Files.Glob "files/dashboards/*.json" }}
+  {{ base $path }}: |-
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+{{- end }}

@@ -1,0 +1,10 @@
+name: grade
+description: Corrective RAG grader - is this chunk relevant to the question?
+default: v1
+versions:
+  v1:
+    json_mode: true
+    system: 'Does the text help answer the question? Return JSON: {"relevant": true|false, "score": 0..1}'
+    user: |
+      Question: $question
+      Text: $text

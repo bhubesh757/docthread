@@ -1,0 +1,11 @@
+name: rerank
+description: LLM reranker - score each passage for the question.
+default: v1
+versions:
+  v1:
+    json_mode: true
+    system: 'Score each numbered passage from 0 to 1 for how well it answers the question. Return JSON: {"scores": [..]} in the same order.'
+    user: |
+      Question: $question
+      Passages:
+      $passages

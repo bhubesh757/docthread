@@ -1,0 +1,82 @@
+# Validate the Helm chart: lint, render against Kubernetes schemas, and install it for real on a kind cluster.
+name: helm
+
+on:
+  pull_request:
+    paths: ["deploy/helm/**", "deploy/grafana/**", "deploy/prometheus/**", "Dockerfile", ".github/workflows/helm.yml"]
+  push:
+    branches: [main]
+    paths: ["deploy/helm/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HELM_VERSION: v3.16.3
+  KUBECONFORM_VERSION: v0.6.7
+  CHART: deploy/helm/docthread
+
+jobs:
+  lint-and-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: chart assets are in sync with deploy/grafana and deploy/prometheus
+        run: |
+          python3 deploy/grafana/build_dashboards.py
+          git diff --exit-code -- deploy/
+      - name: helm lint (default, dev and production values)
+        run: |
+          helm lint "$CHART" --strict
+          helm lint "$CHART" --strict -f "$CHART/values-dev.yaml"
+          helm lint "$CHART" --strict -f "$CHART/values-production.yaml"
+      - name: install kubeconform
+        run: |
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | tar xz -C /usr/local/bin kubeconform
+      - name: render and validate against Kubernetes 1.28-1.31 schemas
+        run: |
+          for kv in 1.28.0 1.31.0; do
+            for values in values.yaml values-dev.yaml values-production.yaml; do
+              echo "== k8s $kv, $values"
+              helm template docthread "$CHART" -n docthread --kube-version "$kv" -f "$CHART/$values" \
+                --set monitoring.forceCRDs=true \
+                | kubeconform -strict -summary -kubernetes-version "$kv" \
+                    -schema-location default \
+                    -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+            done
+          done
+
+  install-on-kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: lint-and-validate
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: helm/chart-testing-action@v2.7.0
+      - name: chart-testing lint
+        run: ct lint --config .github/ct.yaml --all
+      - uses: helm/kind-action@v1.12.0
+        with:
+          cluster_name: docthread-ci
+      - name: build images and load them into kind
+        run: |
+          docker build --target api -t docthread-api:ci .
+          docker build --target worker -t docthread-worker:ci .
+          docker build -t docthread-web:ci web
+          kind load docker-image docthread-api:ci docthread-worker:ci docthread-web:ci --name docthread-ci
+      - name: install the chart and run `helm test` (values from deploy/helm/docthread/ci/)
+        run: ct install --config .github/ct.yaml --all

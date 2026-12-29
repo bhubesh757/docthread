@@ -1,0 +1,30 @@
+# OpenTelemetry Collector: receives traces from the api/worker (DOCTHREAD_OTEL_ENDPOINT=http://otel-collector:4318)
+# and forwards them to Tempo, which Grafana reads. Add exporters here for Langfuse, Jaeger or a vendor.
+receivers:
+  otlp:
+    protocols:
+      grpc: {endpoint: 0.0.0.0:4317}
+      http: {endpoint: 0.0.0.0:4318}
+
+processors:
+  memory_limiter: {check_interval: 1s, limit_mib: 256}
+  batch: {}
+  # Never forward prompt text or user identifiers to the trace backend.
+  attributes/redact:
+    actions:
+      - {key: llm.prompt, action: delete}
+      - {key: llm.completion, action: delete}
+      - {key: enduser.id, action: hash}
+
+exporters:
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls: {insecure: true}
+  debug: {verbosity: basic}
+
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, attributes/redact, batch]
+      exporters: [otlp/tempo, debug]

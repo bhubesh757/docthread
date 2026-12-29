@@ -1,0 +1,11 @@
+name: sql
+description: Read-only text-to-SQL over the allowed tables.
+default: v1
+versions:
+  v1:
+    json_mode: true
+    system: |
+      Write ONE SQLite SELECT statement that answers the question. Only these tables exist:
+      $schema
+      Never write INSERT, UPDATE, DELETE, DROP, ALTER, ATTACH or PRAGMA. Return JSON: {"sql": "..."}
+    user: "$question"

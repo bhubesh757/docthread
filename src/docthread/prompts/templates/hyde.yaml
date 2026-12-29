@@ -1,0 +1,8 @@
+name: hyde
+description: Hypothetical document embedding - write the passage that would answer the question.
+default: v1
+versions:
+  v1:
+    json_mode: true
+    system: 'Write a short factual passage (3 sentences) that would answer the question. Return JSON: {"passage": "..."}'
+    user: "$question"

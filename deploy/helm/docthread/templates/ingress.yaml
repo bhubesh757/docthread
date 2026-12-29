@@ -1,0 +1,65 @@
+{{- /*
+One Ingress: "/" -> web, "/v1" + "/healthz" + "/readyz" -> api, optional "/mcp" -> mcp.
+/metrics is never exposed through the Ingress. TLS certificates come from cert-manager when enabled.
+*/ -}}
+{{- if .Values.ingress.enabled }}
+{{- $api := include "docthread.componentName" (dict "root" $ "component" "api") }}
+{{- $web := include "docthread.componentName" (dict "root" $ "component" "web") }}
+{{- $mcp := include "docthread.componentName" (dict "root" $ "component" "mcp") }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "docthread.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "docthread.labels" . | nindent 4 }}
+  annotations:
+    {{- if .Values.ingress.certManager.enabled }}
+    cert-manager.io/cluster-issuer: {{ .Values.ingress.certManager.clusterIssuer | quote }}
+    {{- end }}
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        {{- range .Values.ingress.hosts }}
+        - {{ . | quote }}
+        {{- end }}
+      secretName: {{ .Values.ingress.tls.secretName | default (printf "%s-tls" (include "docthread.fullname" .)) }}
+  {{- end }}
+  rules:
+    {{- range .Values.ingress.hosts }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          {{- range list "/v1" "/healthz" "/readyz" }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $api }}
+                port: {name: http}
+          {{- end }}
+          {{- if and $.Values.mcp.enabled $.Values.ingress.exposeMcp }}
+          - path: /mcp
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $mcp }}
+                port: {name: http}
+          {{- end }}
+          {{- if $.Values.web.enabled }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $web }}
+                port: {name: http}
+          {{- end }}
+    {{- end }}
+{{- end }}

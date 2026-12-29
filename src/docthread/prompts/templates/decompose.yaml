@@ -1,0 +1,8 @@
+name: decompose
+description: Split a compound question into simple ones.
+default: v1
+versions:
+  v1:
+    json_mode: true
+    system: 'Split the question into at most 3 simple questions. Return JSON: {"questions": [...]}'
+    user: "$question"

@@ -1,0 +1,23 @@
+{{- range $name := list "api" "worker" "web" "mcp" }}
+{{- $c := index $.Values $name }}
+{{- if and $c.enabled $c.pdb.enabled }}
+{{- $ctx := dict "root" $ "component" $name }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "docthread.componentName" $ctx }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "docthread.componentLabels" $ctx | nindent 4 }}
+spec:
+  {{- if $c.pdb.minAvailable }}
+  minAvailable: {{ $c.pdb.minAvailable }}
+  {{- else }}
+  maxUnavailable: {{ $c.pdb.maxUnavailable | default 1 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "docthread.componentSelector" $ctx | nindent 6 }}
+{{- end }}
+{{- end }}

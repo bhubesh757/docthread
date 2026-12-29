@@ -1,0 +1,119 @@
+{{- /*
+Zero-trust networking for the release:
+  1. default deny: every DocThread pod refuses all traffic not allowed below
+  2. ingress controller -> web, api (and mcp if exposed); web -> api; monitoring -> api /metrics
+  3. egress: DNS, data stores (bundled pods or the CIDRs you list), LLM/OIDC endpoints (CIDRs + ports you list)
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "docthread.fullname" . }}-default-deny
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "docthread.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "docthread.selectorLabels" . | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "docthread.fullname" . }}-ingress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "docthread.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/instance, operator: In, values: [{{ .Release.Name | quote }}]}
+      - {key: app.kubernetes.io/component, operator: In, values: [api, web, mcp]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml $np.ingressControllerNamespaceLabels | nindent 14 }}
+          {{- with $np.ingressControllerPodLabels }}
+          podSelector:
+            matchLabels: {{ toYaml . | nindent 14 }}
+          {{- end }}
+      ports:
+        - {port: {{ .Values.api.port }}, protocol: TCP}
+        - {port: {{ .Values.web.port }}, protocol: TCP}
+        - {port: {{ .Values.mcp.port }}, protocol: TCP}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "docthread.componentSelector" (dict "root" $ "component" "web") | nindent 14 }}
+      ports:
+        - {port: {{ .Values.api.port }}, protocol: TCP}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml $np.monitoringNamespaceLabels | nindent 14 }}
+      ports:
+        - {port: {{ .Values.api.port }}, protocol: TCP}
+    {{- with $np.extraIngress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "docthread.fullname" . }}-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "docthread.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "docthread.selectorLabels" . | nindent 6 }}
+  policyTypes: [Egress]
+  egress:
+    # DNS
+    - to:
+        - namespaceSelector: {}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    # pods of this release talk to each other (web -> api, api -> bundled stores)
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "docthread.selectorLabels" . | nindent 14 }}
+    {{- with $np.dataStoreCIDRs }}
+    # external Postgres / Redis / vector DB
+    - to:
+        {{- range . }}
+        - ipBlock: {cidr: {{ . }}}
+        {{- end }}
+      ports:
+        {{- range $np.dataStorePorts }}
+        - {port: {{ . }}, protocol: TCP}
+        {{- end }}
+    {{- end }}
+    {{- if $np.llmEgress.enabled }}
+    # LLM APIs, OIDC issuer, web search: HTTPS only, private ranges excluded unless you list them
+    - to:
+        {{- range $np.llmEgress.cidrs }}
+        - ipBlock:
+            cidr: {{ . }}
+            {{- if eq . "0.0.0.0/0" }}
+            except: {{ toYaml $np.llmEgress.except | nindent 14 }}
+            {{- end }}
+        {{- end }}
+      ports:
+        {{- range $np.llmEgress.ports }}
+        - {port: {{ . }}, protocol: TCP}
+        {{- end }}
+    {{- end }}
+    {{- with $np.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+{{- end }}

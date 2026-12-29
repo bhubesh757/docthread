@@ -1,0 +1,61 @@
+# Release on a version tag (git tag v1.2.3 && git push origin v1.2.3):
+#   1. build the docthread wheel and the SDK wheel
+#   2. package the Helm chart with the tag's version and push it to GHCR as an OCI artifact
+#   3. create the GitHub release with generated notes and the files attached
+# Images for the same tag are built and signed by docker.yml.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write     # create the release
+      packages: write     # push the chart to ghcr.io
+      id-token: write     # sign the chart with cosign
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: version from tag
+        id: v
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - name: build wheels
+        run: |
+          pip install build
+          python -m build --outdir dist .
+          if [ -f sdk/python/pyproject.toml ]; then python -m build --outdir dist sdk/python; fi
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+      - name: package chart
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: helm package deploy/helm/docthread --version "$VERSION" --app-version "$VERSION" --destination dist
+      - name: push chart to GHCR (OCI)
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
+          helm push "dist/docthread-${VERSION}.tgz" "oci://ghcr.io/${OWNER,,}/charts"
+      - uses: sigstore/cosign-installer@v3
+      - name: sign the chart
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+        run: cosign sign-blob --yes --bundle "dist/docthread-${VERSION}.tgz.sigstore.json" "dist/docthread-${VERSION}.tgz"
+      - name: checksums
+        run: cd dist && sha256sum ./* > SHA256SUMS
+      - uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*

@@ -1,0 +1,172 @@
+{
+  "realm": "brightvale-demo",
+  "enabled": true,
+  "displayName": "Brightvale Energy (made-up demo realm)",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 900,
+  "roles": {
+    "realm": [
+      {
+        "name": "docthread-owner"
+      },
+      {
+        "name": "docthread-admin"
+      },
+      {
+        "name": "docthread-member"
+      },
+      {
+        "name": "docthread-viewer"
+      }
+    ]
+  },
+  "groups": [
+    {
+      "name": "public"
+    },
+    {
+      "name": "field-crew"
+    }
+  ],
+  "clientScopes": [
+    {
+      "name": "docthread",
+      "protocol": "openid-connect",
+      "attributes": {
+        "include.in.token.scope": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "access.token.claim": "true",
+            "id.token.claim": "true"
+          }
+        },
+        {
+          "name": "tenant",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-hardcoded-claim-mapper",
+          "config": {
+            "claim.name": "tenant_id",
+            "claim.value": "brightvale",
+            "jsonType.label": "String",
+            "access.token.claim": "true"
+          }
+        },
+        {
+          "name": "audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "docthread-api",
+            "access.token.claim": "true"
+          }
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "docthread-web",
+      "name": "DocThread web app",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": [
+        "http://localhost:8080/*",
+        "http://localhost:5173/*"
+      ],
+      "webOrigins": [
+        "http://localhost:8080",
+        "http://localhost:5173"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256"
+      },
+      "defaultClientScopes": [
+        "profile",
+        "email",
+        "roles",
+        "docthread"
+      ]
+    },
+    {
+      "clientId": "docthread-api",
+      "name": "DocThread API (audience only)",
+      "bearerOnly": true,
+      "publicClient": false
+    }
+  ],
+  "users": [
+    {
+      "username": "ada.admin",
+      "email": "ada.admin@brightvale.example",
+      "firstName": "Ada",
+      "lastName": "Admin",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": [
+        "docthread-admin"
+      ],
+      "groups": [
+        "/public"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "change-me-ada",
+          "temporary": true
+        }
+      ]
+    },
+    {
+      "username": "fin.crew",
+      "email": "fin.crew@brightvale.example",
+      "firstName": "Fin",
+      "lastName": "Crew",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": [
+        "docthread-member"
+      ],
+      "groups": [
+        "/public",
+        "/field-crew"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "change-me-fin",
+          "temporary": true
+        }
+      ]
+    },
+    {
+      "username": "val.viewer",
+      "email": "val.viewer@brightvale.example",
+      "firstName": "Val",
+      "lastName": "Viewer",
+      "enabled": true,
+      "emailVerified": true,
+      "realmRoles": [
+        "docthread-viewer"
+      ],
+      "groups": [
+        "/public"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "change-me-val",
+          "temporary": true
+        }
+      ]
+    }
+  ]
+}

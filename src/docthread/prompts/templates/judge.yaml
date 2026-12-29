@@ -1,0 +1,11 @@
+name: judge
+description: LLM-as-judge for answer correctness against a reference answer.
+default: v1
+versions:
+  v1:
+    json_mode: true
+    system: 'Score from 0 to 1 how well the answer matches the reference in meaning. Return JSON: {"score": n, "reason": "..."}'
+    user: |
+      Question: $question
+      Reference: $reference
+      Answer: $answer

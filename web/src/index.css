@@ -1,0 +1,140 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * DocThread design tokens. Colours are HSL triplets so Tailwind can add alpha (bg-primary/10).
+ * Light is the default; the `dark` class on <html> switches every token at once.
+ * Text/background pairs are chosen for WCAG AA contrast (4.5:1 for body text).
+ */
+@layer base {
+  :root {
+    --bg: 220 20% 98%;
+    --fg: 224 28% 12%;
+    --card: 0 0% 100%;
+    --muted: 220 16% 94%;
+    --muted-fg: 220 9% 40%;
+    --border: 220 14% 88%;
+    --ring: 239 84% 62%;
+    --primary: 239 72% 56%;
+    --primary-fg: 0 0% 100%;
+    --primary-soft: 239 90% 96%;
+    --accent: 199 89% 42%;
+    --success: 152 62% 33%;
+    --warning: 35 92% 38%;
+    --danger: 0 72% 48%;
+    --sidebar: 0 0% 100%;
+    --shadow: 222 40% 20%;
+    --series-1: #257de0;
+    --series-2: #f47230;
+    --chart-grid: hsl(220 14% 90%);
+    --chart-text: hsl(220 9% 40%);
+    color-scheme: light;
+  }
+
+  .dark {
+    --bg: 228 22% 8%;
+    --fg: 220 20% 94%;
+    --card: 228 20% 11%;
+    --muted: 228 16% 16%;
+    --muted-fg: 220 12% 66%;
+    --border: 228 14% 21%;
+    --ring: 239 90% 72%;
+    --primary: 239 84% 67%;
+    --primary-fg: 228 30% 8%;
+    --primary-soft: 239 40% 18%;
+    --accent: 199 89% 56%;
+    --success: 152 55% 48%;
+    --warning: 38 92% 56%;
+    --danger: 0 80% 64%;
+    --sidebar: 228 22% 9%;
+    --shadow: 228 50% 2%;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --chart-grid: hsl(228 14% 20%);
+    --chart-text: hsl(220 12% 66%);
+    color-scheme: dark;
+  }
+
+  * {
+    @apply border-border;
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    @apply bg-bg font-sans text-fg antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-bg;
+  }
+  ::selection {
+    @apply bg-primary/20;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border bg-card shadow-card;
+  }
+  .label {
+    @apply mb-1.5 block text-xs font-medium uppercase tracking-wide text-muted-fg;
+  }
+  .field {
+    @apply h-10 w-full rounded-lg border bg-card px-3 text-sm text-fg shadow-sm transition placeholder:text-muted-fg/70 hover:border-fg/20 focus-visible:ring-offset-0 disabled:opacity-60;
+  }
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--border)) transparent;
+  }
+}
+
+/* Markdown answers */
+.prose-answer {
+  @apply text-[0.95rem] leading-7;
+}
+.prose-answer p {
+  @apply my-2;
+}
+.prose-answer ul {
+  @apply my-2 list-disc pl-5;
+}
+.prose-answer ol {
+  @apply my-2 list-decimal pl-5;
+}
+.prose-answer code {
+  @apply rounded bg-muted px-1 py-0.5 font-mono text-[0.85em];
+}
+.prose-answer pre {
+  @apply my-3 overflow-x-auto rounded-lg bg-muted p-3 text-sm;
+}
+.prose-answer pre code {
+  @apply bg-transparent p-0;
+}
+.prose-answer table {
+  @apply my-3 w-full border-collapse text-sm;
+}
+.prose-answer th,
+.prose-answer td {
+  @apply border px-2 py-1 text-left;
+}
+.prose-answer a {
+  @apply text-primary underline underline-offset-2;
+}
+.prose-answer h1,
+.prose-answer h2,
+.prose-answer h3 {
+  @apply mb-1 mt-3 font-semibold;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

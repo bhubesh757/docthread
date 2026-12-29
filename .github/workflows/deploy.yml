@@ -1,0 +1,105 @@
+# Manual deployment to a chosen environment with Helm. Run it from Actions -> deploy -> Run workflow.
+#
+# Setup once per environment (Settings -> Environments -> New environment: dev, staging, production):
+#   - secret KUBECONFIG_B64: base64 of a kubeconfig for a deploy service account limited to the target namespace
+#   - variable NAMESPACE (optional, default "docthread") and HOSTNAME (ingress host)
+#   - production: add "Required reviewers" so a second person approves every deploy
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        type: choice
+        options: [dev, staging, production]
+        required: true
+      version:
+        description: Chart and image version to deploy (e.g. 1.0.0), or "local" to deploy the chart in this commit
+        type: string
+        required: true
+        default: local
+      dry_run:
+        description: Only show what would change (helm diff / template)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: ${{ inputs.environment }}
+      url: https://${{ vars.HOSTNAME || 'docthread.example.com' }}
+    permissions:
+      contents: read
+      packages: read
+    env:
+      NAMESPACE: ${{ vars.NAMESPACE || 'docthread' }}
+      ENVIRONMENT: ${{ inputs.environment }}
+      VERSION: ${{ inputs.version }}
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+      - uses: sigstore/cosign-installer@v3
+      - name: write kubeconfig
+        env:
+          KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
+        run: |
+          test -n "$KUBECONFIG_B64" || { echo "::error::secret KUBECONFIG_B64 is not set for $ENVIRONMENT"; exit 1; }
+          mkdir -p ~/.kube && echo "$KUBECONFIG_B64" | base64 -d > ~/.kube/config && chmod 600 ~/.kube/config
+          kubectl version --client
+          kubectl get namespace "$NAMESPACE" || kubectl create namespace "$NAMESPACE"
+      - name: verify image signatures before deploying
+        if: inputs.version != 'local'
+        run: |
+          for img in docthread-api docthread-worker docthread-web; do
+            cosign verify "ghcr.io/${OWNER,,}/${img}:${VERSION}" \
+              --certificate-identity-regexp "https://github.com/${{ github.repository }}/.github/workflows/docker.yml@.*" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+            echo "signature ok: ${img}:${VERSION}"
+          done
+      - name: choose chart and values
+        id: chart
+        run: |
+          if [ "$VERSION" = "local" ]; then
+            echo "ref=deploy/helm/docthread" >> "$GITHUB_OUTPUT"; echo "version_args=" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=oci://ghcr.io/${OWNER,,}/charts/docthread" >> "$GITHUB_OUTPUT"
+            echo "version_args=--version ${VERSION} --set image.tag=${VERSION} --set worker.image.tag=${VERSION} --set web.image.tag=${VERSION}" >> "$GITHUB_OUTPUT"
+          fi
+          case "$ENVIRONMENT" in
+            dev) echo "values=deploy/helm/docthread/values-dev.yaml" >> "$GITHUB_OUTPUT" ;;
+            *)   echo "values=deploy/helm/docthread/values-production.yaml" >> "$GITHUB_OUTPUT" ;;
+          esac
+      - name: render (dry run)
+        if: inputs.dry_run
+        run: |
+          # shellcheck disable=SC2086
+          helm template docthread "${{ steps.chart.outputs.ref }}" ${{ steps.chart.outputs.version_args }} \
+            -n "$NAMESPACE" -f "${{ steps.chart.outputs.values }}" --set config.DOCTHREAD_ENV="${ENVIRONMENT/production/prod}"
+      - name: helm upgrade --install (rolls back automatically on failure)
+        if: ${{ !inputs.dry_run }}
+        run: |
+          # shellcheck disable=SC2086
+          helm upgrade --install docthread "${{ steps.chart.outputs.ref }}" ${{ steps.chart.outputs.version_args }} \
+            -n "$NAMESPACE" -f "${{ steps.chart.outputs.values }}" \
+            --set config.DOCTHREAD_ENV="${ENVIRONMENT/production/prod}" \
+            --set ingress.hosts[0]="${{ vars.HOSTNAME || 'docthread.example.com' }}" \
+            --atomic --wait --timeout 10m --history-max 10
+      - name: smoke test
+        if: ${{ !inputs.dry_run }}
+        run: helm test docthread -n "$NAMESPACE" --logs --timeout 5m
+      - name: release history
+        if: always() && !inputs.dry_run
+        run: helm history docthread -n "$NAMESPACE" --max 5 || true

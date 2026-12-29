@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "docthread": {
+      "command": "docthread",
+      "args": ["mcp"],
+      "env": {
+        "DOCTHREAD_MCP_API_KEY": "sk_live_REPLACE_WITH_A_MEMBER_OR_SERVICE_KEY",
+        "DOCTHREAD_DATABASE_URL": "sqlite:////ABSOLUTE/PATH/TO/docthread/.docthread/docthread.db",
+        "DOCTHREAD_DATA_DIR": "/ABSOLUTE/PATH/TO/docthread/.docthread"
+      }
+    },
+    "docthread-remote": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://docthread.example.com/mcp", "--header", "Authorization:Bearer ${DOCTHREAD_KEY}"],
+      "env": { "DOCTHREAD_KEY": "sk_live_REPLACE_ME" }
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{{- /* Optional volume for /data on the api pod (SQLite and the in-memory vector file). Not needed with Postgres + Qdrant. */ -}}
+{{- if .Values.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "docthread.fullname" . }}-data
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "docthread.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.persistence.size }}
+{{- end }}

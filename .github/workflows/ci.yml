@@ -1,0 +1,130 @@
+# Continuous integration: runs on every pull request and every push to main.
+# Everything runs in mock mode (FakeLLM, hash embeddings), so no API keys or network services are needed.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOCTHREAD_ENV: test
+  DOCTHREAD_MODE: mock
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  lint:
+    name: lint and type-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - name: ruff
+        run: ruff check . --output-format=github
+      - name: mypy
+        run: mypy src
+
+  test:
+    name: tests (python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -e ".[dev]" pytest-cov
+      - name: unit + integration tests with coverage
+        run: pytest -m "not live" --cov=docthread --cov-report=term-missing:skip-covered --cov-report=xml
+      - name: upload coverage
+        if: matrix.python == '3.12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          retention-days: 14
+
+  sdk:
+    name: python SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]" -e sdk/python
+      - name: SDK tests
+        run: |
+          if [ -d sdk/python/tests ]; then pytest sdk/python/tests; else pytest tests -k sdk; fi
+
+  web:
+    name: web app (node 22)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run lint --if-present
+      - run: npm run build
+      - run: npm test --if-present
+
+  ai-gates:
+    name: AI quality and safety gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      DOCTHREAD_DATA_DIR: ${{ github.workspace }}/.docthread-ci
+      DOCTHREAD_DATABASE_URL: sqlite:///${{ github.workspace }}/.docthread-ci/docthread.db
+      DOCTHREAD_VECTOR_STORE: memory
+      DOCTHREAD_QUEUE_BACKEND: inline
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - name: red-team gate (prompt injection, jailbreak, PII)
+        run: python -m docthread.guardrails.redteam --min-detection 0.85 --max-false-alarm 0.10
+      - name: evaluation gate (golden set, mock mode)
+        run: >
+          python -m docthread.evaluation.gate
+          --min-hit-rate 0.8 --min-faithfulness 0.7 --min-refusal 0.8
+          --markdown eval-summary.md
+      - name: keep the eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: |
+            eval-summary.md
+            .docthread-ci/eval/latest.json
+          retention-days: 30

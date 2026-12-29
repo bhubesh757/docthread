@@ -1,0 +1,6 @@
+# chart-testing (ct) settings used by .github/workflows/helm.yml
+chart-dirs: [deploy/helm]
+target-branch: main
+validate-maintainers: false
+check-version-increment: false
+helm-extra-args: --timeout 600s

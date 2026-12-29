@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: docthread
+helmGlobals:
+  chartHome: ../../../helm
+helmCharts:
+  - name: docthread
+    releaseName: docthread
+    namespace: docthread
+    kubeVersion: "1.30.0"
+    includeCRDs: false
+    # Chart defaults from deploy/helm/docthread/values.yaml, plus these overrides:
+    valuesInline:
+      config:
+        DOCTHREAD_MODE: mock

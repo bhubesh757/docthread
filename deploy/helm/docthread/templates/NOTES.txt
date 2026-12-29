@@ -1,0 +1,36 @@
+DocThread {{ .Chart.AppVersion }} is installed as release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+
+1. Watch the pods start:
+     kubectl -n {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }} -w
+
+2. Check the API is ready:
+     helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+{{- if .Values.ingress.enabled }}
+
+3. Open the app:
+{{- range .Values.ingress.hosts }}
+     http{{ if $.Values.ingress.tls.enabled }}s{{ end }}://{{ . }}/
+{{- end }}
+{{- else }}
+
+3. No Ingress is enabled. Port-forward to try it:
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "docthread.componentName" (dict "root" $ "component" "web") }} 8080:{{ .Values.web.port }}
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "docthread.componentName" (dict "root" $ "component" "api") }} 8000:{{ .Values.api.port }}
+   then open http://localhost:8080/app/ (web) and http://localhost:8000/docs (API).
+{{- end }}
+
+4. Create the first tenant with the bootstrap admin key from the Secret "{{ include "docthread.secretName" . }}":
+     kubectl -n {{ .Release.Namespace }} get secret {{ include "docthread.secretName" . }} -o jsonpath='{.data.DOCTHREAD_BOOTSTRAP_ADMIN_KEY}' | base64 -d
+
+Mode: {{ .Values.config.DOCTHREAD_MODE }}{{ if eq (toString .Values.config.DOCTHREAD_MODE) "mock" }} (FakeLLM, no API keys needed; set config.DOCTHREAD_MODE=live for real models){{ end }}
+{{- if and (not .Values.postgresql.enabled) (not .Values.secrets.existingSecret) (not .Values.externalSecrets.enabled) (not .Values.secrets.values.DOCTHREAD_DATABASE_URL) }}
+
+WARNING: no DOCTHREAD_DATABASE_URL is set, so the API uses SQLite on a pod volume. Fine for a trial, not for production.
+{{- end }}
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+{{- if not (or .Values.monitoring.forceCRDs (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/ServiceMonitor")) }}
+
+NOTE: monitoring.serviceMonitor is enabled but the Prometheus Operator CRDs are not installed, so no ServiceMonitor
+or PrometheusRule was created. Install kube-prometheus-stack first, then run helm upgrade again.
+{{- end }}
+{{- end }}

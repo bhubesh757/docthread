@@ -1,0 +1,26 @@
+{{- range $name := list "api" "web" "mcp" }}
+{{- $c := index $.Values $name }}
+{{- if $c.enabled }}
+{{- $ctx := dict "root" $ "component" $name }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "docthread.componentName" $ctx }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "docthread.componentLabels" $ctx | nindent 4 }}
+  {{- with $c.service.annotations }}
+  annotations: {{ toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $c.service.type | default "ClusterIP" }}
+  selector:
+    {{- include "docthread.componentSelector" $ctx | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $c.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}
+{{- end }}

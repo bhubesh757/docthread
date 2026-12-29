@@ -1,0 +1,123 @@
+{{- /*
+One Deployment per enabled component (api, worker, scheduler, web, mcp). Each component's settings live under
+its own key in values.yaml. The web app is the only one that does not get the DOCTHREAD_* environment.
+*/ -}}
+{{- range $name := splitList " " (include "docthread.components" $) }}
+{{- $c := index $.Values $name }}
+{{- if and $c.enabled (not (and (eq $name "scheduler") (eq $c.mode "cronjob"))) }}
+{{- $ctx := dict "root" $ "component" $name }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "docthread.componentName" $ctx }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "docthread.componentLabels" $ctx | nindent 4 }}
+spec:
+  {{- if not (and $c.autoscaling $c.autoscaling.enabled) }}
+  replicas: {{ $c.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  {{- if eq $name "scheduler" }}
+  strategy: {type: Recreate}   # exactly one scheduler at a time
+  {{- else }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 25%, maxUnavailable: 0}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "docthread.componentSelector" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "docthread.componentLabels" $ctx | nindent 8 }}
+        {{- with $c.podLabels }}{{ toYaml . | nindent 8 }}{{- end }}
+      annotations:
+        {{- if ne $name "web" }}
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+        {{- end }}
+        {{- with $c.podAnnotations }}{{ toYaml . | nindent 8 }}{{- end }}
+    spec:
+      serviceAccountName: {{ include "docthread.serviceAccountName" $ }}
+      automountServiceAccountToken: {{ $.Values.serviceAccount.automountServiceAccountToken }}
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "docthread.podSecurityContext" $ | nindent 8 }}
+      {{- with $.Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ $c.terminationGracePeriodSeconds | default 30 }}
+      {{- include "docthread.topologySpread" $ctx | nindent 6 }}
+      {{- with ($c.nodeSelector | default $.Values.nodeSelector) }}
+      nodeSelector: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with ($c.tolerations | default $.Values.tolerations) }}
+      tolerations: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with ($c.affinity | default $.Values.affinity) }}
+      affinity: {{ toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $name }}
+          image: {{ include "docthread.image" (dict "root" $ "image" $c.image) | quote }}
+          imagePullPolicy: {{ include "docthread.imagePullPolicy" (dict "root" $ "image" $c.image) }}
+          {{- with $c.command }}
+          command: {{ toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $c.args }}
+          args: {{ toYaml . | nindent 12 }}
+          {{- end }}
+          {{- if ne $name "web" }}
+          {{- include "docthread.env" $ | nindent 10 }}
+          {{- else }}
+          env:
+            - name: DOCTHREAD_API_URL
+              value: "http://{{ include "docthread.componentName" (dict "root" $ "component" "api") }}:{{ $.Values.api.port }}"
+          {{- end }}
+          {{- if $c.port }}
+          ports:
+            - name: http
+              containerPort: {{ $c.port }}
+              protocol: TCP
+          {{- end }}
+          {{- with $c.startupProbe }}
+          startupProbe: {{ toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $c.livenessProbe }}
+          livenessProbe: {{ toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $c.readinessProbe }}
+          readinessProbe: {{ toYaml . | nindent 12 }}
+          {{- end }}
+          resources: {{ toYaml $c.resources | nindent 12 }}
+          securityContext:
+            {{- include "docthread.containerSecurityContext" $ | nindent 12 }}
+          volumeMounts:
+            {{- range $i, $path := $c.writablePaths }}
+            - name: writable-{{ $i }}
+              mountPath: {{ $path }}
+            {{- end }}
+            {{- if ne $name "web" }}
+            - name: data
+              mountPath: /data
+            {{- end }}
+      volumes:
+        {{- range $i, $path := $c.writablePaths }}
+        - name: writable-{{ $i }}
+          emptyDir: {sizeLimit: 256Mi}
+        {{- end }}
+        {{- if ne $name "web" }}
+        - name: data
+          {{- if and $.Values.persistence.enabled (eq $name "api") }}
+          persistentVolumeClaim:
+            claimName: {{ include "docthread.fullname" $ }}-data
+          {{- else }}
+          emptyDir: {sizeLimit: {{ $.Values.persistence.emptyDirSizeLimit | default "1Gi" }}}
+          {{- end }}
+        {{- end }}
+{{- end }}
+{{- end }}

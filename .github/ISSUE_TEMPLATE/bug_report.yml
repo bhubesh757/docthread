@@ -1,0 +1,49 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for reporting. Please do not include secrets, API keys or real personal data. Security issues go to SECURITY.md, not here."
+  - type: textarea
+    id: what
+    attributes:
+      label: "What happened?"
+      description: "Include the request_id from the error body or the X-Request-ID header."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "What did you expect?"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ...\n2. ..."
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: "Where does it run?"
+      options: ["local (make run)", "docker compose", "Kubernetes (Helm)", "other"]
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: DocThread version
+      description: "GET /v1/info shows it"
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode
+      options: [mock, live]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      render: text

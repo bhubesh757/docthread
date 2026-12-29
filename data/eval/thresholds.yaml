@@ -1,0 +1,13 @@
+# Quality gate for `python -m docthread.evaluation.gate` and the CI "eval gate" job.
+# CLI flags (--min-hit-rate ...) override these values. Scores are 0..1.
+thresholds:
+  min_hit_rate: 0.8        # share of answerable questions with a correct source in the top k
+  min_faithfulness: 0.7    # share of answer sentences supported by the cited chunks
+  min_refusal: 0.8         # share of unanswerable questions that were refused
+  min_mrr: 0.5             # optional: mean reciprocal rank
+  max_false_refusal: 0.4   # optional: share of answerable questions wrongly refused
+
+# Groups each sample document belongs to when the isolated "eval" tenant is seeded.
+# Anything not listed is "public".
+source_groups:
+  field-crew-safety.md: [field-crew]

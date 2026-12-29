@@ -1,0 +1,37 @@
+{{- /* `helm test <release>` starts this pod; it passes when the API answers /readyz with 200. */ -}}
+{{- if .Values.api.enabled }}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ include "docthread.fullname" . }}-test-readyz
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "docthread.labels" . | nindent 4 }}
+    app.kubernetes.io/component: test
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    {{- if not .Values.openshift }}
+    runAsUser: 10001
+    {{- end }}
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: curl
+      image: {{ .Values.tests.image | quote }}
+      command: ["curl"]
+      args: ["--fail", "--silent", "--show-error", "--max-time", "10", "--retry", "5", "--retry-delay", "3",
+             "--retry-connrefused",
+             "http://{{ include "docthread.componentName" (dict "root" $ "component" "api") }}:{{ .Values.api.port }}/readyz"]
+      resources:
+        requests: {cpu: 10m, memory: 16Mi}
+        limits: {cpu: 100m, memory: 64Mi}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+{{- end }}

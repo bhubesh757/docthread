@@ -1,0 +1,23 @@
+__pycache__/
+*.pyc
+.venv/
+.docthread/
+.env
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+node_modules/
+web/dist/
+coverage.xml
+.coverage
+htmlcov/
+data/sample/brightvale.db
+eval-report*.json
+web/dist-demo/
+
+# macOS
+.DS_Store
+._*

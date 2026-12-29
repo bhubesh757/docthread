@@ -1,0 +1,7 @@
+name: summarize
+description: Summarise older conversation turns to stay within the history token budget.
+default: v1
+versions:
+  v1:
+    system: Summarise the conversation in at most 5 sentences. Keep names, numbers, decisions and open questions.
+    user: "$text"

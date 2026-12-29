@@ -1,0 +1,14 @@
+name: rewrite
+description: Make a follow-up question standalone and search-friendly.
+default: v1
+versions:
+  v1:
+    json_mode: true
+    system: |
+      Rewrite the last question so it can be understood without the conversation and works well as a search query.
+      Keep names, codes and numbers exactly. Return JSON: {"query": "..."}
+    user: |
+      Conversation:
+      $history
+
+      Last question: $question

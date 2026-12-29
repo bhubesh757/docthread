@@ -1,0 +1,8 @@
+name: multi_query
+description: Several alternative search queries for one question.
+default: v1
+versions:
+  v1:
+    json_mode: true
+    system: 'Write 3 different search queries that would find the answer. Return JSON: {"queries": [...]}'
+    user: "$question"

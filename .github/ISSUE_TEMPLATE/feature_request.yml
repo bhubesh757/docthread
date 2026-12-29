@@ -1,0 +1,27 @@
+name: Feature request
+description: Suggest an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: "What are you trying to do, and what gets in the way?"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [ingestion, retrieval, generation, agents, guardrails, evaluation, "API/SDK", MCP, web app, "deploy/Helm", observability, other]
+  - type: textarea
+    id: ai-risk
+    attributes:
+      label: AI risk notes
+      description: "Could this change answers, safety or cost? See docs/23-ai-sdlc-and-ai-security.md."

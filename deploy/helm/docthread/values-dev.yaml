@@ -1,0 +1,40 @@
+# Laptop / kind / k3d: mock mode, single replicas, bundled data stores, no TLS.
+#   helm upgrade --install docthread deploy/helm/docthread -n docthread --create-namespace -f deploy/helm/docthread/values-dev.yaml
+image:
+  repository: docthread-api
+  tag: dev
+  pullPolicy: IfNotPresent      # images loaded with `kind load docker-image` / `k3d image import`
+config:
+  DOCTHREAD_ENV: dev
+  DOCTHREAD_MODE: mock
+  DOCTHREAD_LOG_JSON: "false"
+  DOCTHREAD_QUEUE_BACKEND: rq
+  DOCTHREAD_SESSION_STORE: redis
+api:
+  replicaCount: 1
+  autoscaling: {enabled: false}
+  pdb: {enabled: false}
+  resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+worker:
+  image: {repository: docthread-worker, tag: dev}
+  resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {memory: 1Gi}}
+web:
+  replicaCount: 1
+  image: {repository: docthread-web, tag: dev}
+  pdb: {enabled: false}
+mcp:
+  enabled: true
+postgresql: {enabled: true, persistence: {size: 2Gi}}
+redis: {enabled: true, persistence: {size: 1Gi}}
+qdrant: {enabled: true, persistence: {size: 2Gi}}
+topologySpread: {enabled: false}
+ingress:
+  enabled: true
+  className: nginx
+  hosts: [docthread.localtest.me]   # *.localtest.me resolves to 127.0.0.1
+networkPolicy:
+  enabled: false                # kind's default CNI does not enforce policies; turn on with Calico/Cilium
+monitoring:
+  serviceMonitor: {enabled: false}
+  prometheusRule: {enabled: false}
+  grafanaDashboards: {enabled: false}

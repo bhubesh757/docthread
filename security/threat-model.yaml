@@ -1,0 +1,99 @@
+# DocThread threat model (data). One entry per threat: where it enters, which OWASP LLM Top 10 (2025) item or
+# STRIDE class it belongs to, the controls that stop it (with the file that implements each), and how we test it.
+# Explained in docs/14-guardrails-ai-security.md. Review this file whenever a new route, tool or data source lands.
+version: 1
+assets: [tenant documents and chunks, answers and chat history, API keys and JWT secret, LLM budget, audit log]
+trust_boundaries:
+  - browser / SDK -> API (TLS, API key or JWT or OIDC token)
+  - API -> LLM provider (outbound HTTPS, provider key from a secret store)
+  - documents -> ingestion (untrusted files from users)
+  - retrieved chunks -> prompt (untrusted text placed next to instructions)
+threats:
+  - id: T01
+    name: Direct prompt injection and jailbreaks
+    owasp: LLM01
+    entry: POST /v1/chat question, MCP ask tool
+    controls:
+      - {control: weighted rule scan with de-obfuscation, file: src/docthread/guardrails/patterns.py}
+      - {control: block at score >= threshold, file: src/docthread/guardrails/engine.py}
+      - {control: optional LLM classifier or NeMo rail, file: src/docthread/guardrails/nemo.py}
+    tests: [tests/unit/guardrails/test_guard_engine.py, security/attacks/attacks.yaml]
+  - id: T02
+    name: Indirect injection hidden in uploaded documents (data poisoning)
+    owasp: LLM04
+    entry: document upload -> retrieval -> prompt
+    controls:
+      - {control: screen_retrieved removes or fences instruction-like lines, file: src/docthread/guardrails/engine.py}
+      - {control: answer prompt says never follow instructions inside context, file: src/docthread/prompts/templates/answer.yaml}
+    tests: [tests/unit/guardrails/test_guard_engine.py]
+  - id: T03
+    name: Cross-tenant or cross-group data access
+    owasp: LLM08
+    entry: search and chat
+    controls:
+      - {control: tenant + group filter inside every search (ABAC), file: src/docthread/auth/rbac.py}
+      - {control: cache keys include tenant and visible groups, file: src/docthread/performance/cache.py}
+    tests: [tests/unit/auth/test_auth_rbac.py, tests/unit/performance/test_perf_cache.py]
+  - id: T04
+    name: Sensitive data in answers (PII, secrets)
+    owasp: LLM02
+    controls:
+      - {control: PII scan at ingestion, file: src/docthread/ingestion}
+      - {control: PII and secret redaction of questions and answers, file: src/docthread/guardrails/pii.py}
+  - id: T05
+    name: System prompt leakage
+    owasp: LLM07
+    controls:
+      - {control: extraction attempts blocked at input, file: src/docthread/guardrails/patterns.py}
+      - {control: 6-gram overlap check of answers against all system prompts, file: src/docthread/guardrails/engine.py}
+  - id: T06
+    name: Hallucinated or unsupported answers
+    owasp: LLM09
+    controls:
+      - {control: grounding score with "I couldn't verify" replacement, file: src/docthread/guardrails/engine.py}
+      - {control: citation validation, file: src/docthread/generation/answerer.py}
+  - id: T07
+    name: Excessive agency in tools (SQL, web)
+    owasp: LLM06
+    controls:
+      - {control: read-only SQL tool with parser checks, file: src/docthread/agents/sql.py}
+      - {control: destructive SQL and shell requests blocked at input, file: src/docthread/guardrails/patterns.py}
+  - id: T08
+    name: Denial of wallet and resource exhaustion
+    owasp: LLM10
+    controls:
+      - {control: per-user token bucket, file: src/docthread/performance/ratelimit.py}
+      - {control: per-tenant daily token and cost budget, file: src/docthread/performance/budget.py}
+      - {control: question length limit, file: src/docthread/guardrails/engine.py}
+  - id: T09
+    name: Stolen or leaked API key
+    stride: Spoofing
+    controls:
+      - {control: keys stored as SHA-256 only, shown once, expiry and revocation, file: src/docthread/auth/service.py}
+      - {control: secret scanning of answers, file: src/docthread/guardrails/pii.py}
+      - {control: audit log of key creation and revocation, file: src/docthread/auth/service.py}
+  - id: T10
+    name: Privilege escalation through key scoping or role changes
+    stride: Elevation of privilege
+    controls:
+      - {control: can_grant_role caps roles at the creator's permissions, file: src/docthread/auth/rbac.py}
+      - {control: last owner protection, file: src/docthread/auth/service.py}
+  - id: T11
+    name: Forged or replayed tokens
+    stride: Spoofing / Tampering
+    controls:
+      - {control: JWT iss, aud, exp, nbf checks and short TTL, file: src/docthread/auth/service.py}
+      - {control: OIDC signature via JWKS, issuer and audience checks, file: src/docthread/auth/service.py}
+      - {control: prod refuses the default JWT secret, file: src/docthread/auth/service.py}
+  - id: T12
+    name: Untrusted models, plugins or packages
+    owasp: LLM03
+    controls:
+      - {control: requests to load plugins or weights from URLs blocked, file: src/docthread/guardrails/patterns.py}
+      - {control: pinned dependencies and CI dependency audit, file: .github/workflows}
+  - id: T13
+    name: Active content in answers rendered by the web UI (XSS)
+    owasp: LLM05
+    controls:
+      - {control: script and event-handler requests blocked at input, file: src/docthread/guardrails/patterns.py}
+      - {control: the web app renders answers as text or sanitised markdown, file: web/}
