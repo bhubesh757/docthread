@@ -14,7 +14,7 @@ class Stub:
 
     def complete(self, messages, **kw):
         if self.fail:
-            raise ProviderError(f"401 bad key {KEY}")
+            raise ProviderError("m: HTTP 400", details={"body": f"unknown model, key {KEY}"})
         return None
 
 
@@ -43,7 +43,7 @@ def test_rejected_key_is_not_stored_or_echoed(c, monkeypatch):
     monkeypatch.setattr(Stub, "fail", True)
     with pytest.raises(ValidationFailed) as err:
         llm_settings.save(c, "gemini", KEY)
-    assert KEY not in str(err.value)
+    assert KEY not in str(err.value) and "unknown model" in str(err.value)
     assert llm_settings.status(c)["source"] == "environment"
 
 

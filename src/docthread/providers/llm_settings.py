@@ -128,7 +128,8 @@ def save(c: Any, provider: str, api_key: str, model: str = "", base_url: str = "
         llm = make_llm(c.settings, provider, model, base_url, api_key)
         llm.complete([{"role": "user", "content": "Reply with the word OK."}], max_tokens=500)
     except ProviderError as exc:
-        reason = str(exc).replace(api_key, "***")[:300]
+        body = (getattr(exc, "details", None) or {}).get("body", "")
+        reason = " ".join(f"{exc} {body}".split()).replace(api_key, "***")[:400]
         raise ValidationFailed(f"the provider rejected the test request: {reason}") from None
     _table(c.db)
     with c.db.transaction():
