@@ -1,0 +1,12 @@
+# Documentation examples and test fixtures contain made-up keys and tokens on purpose.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "made-up values in docs, tests and API schema examples"
+paths = [
+  '''^docs/''',
+  '''^tests/''',
+  '''^ARCHITECTURE\.md$''',
+  '''^src/docthread/api/schemas\.py$''',
+]

@@ -274,7 +274,7 @@ def load_docx(data: bytes, source: str) -> list[Document]:
         info = zf.getinfo("word/document.xml")
         if info.file_size > 200 * 1024 * 1024:  # zip-bomb guard
             raise UnsupportedFile("document.xml is too large")
-        root = ET.fromstring(zf.read(info))  # noqa: S314 - expat rejects external entities
+        root = ET.fromstring(zf.read(info))  # noqa: S314 - expat rejects external entities  # nosec B314
     body = root.find(_W + "body")
     blocks: list[str] = []
     for el in list(body) if body is not None else []:

@@ -252,7 +252,7 @@ async def _deny(send: Any, exc: DocThreadError) -> None:
     await send({"type": "http.response.body", "body": body.encode()})
 
 
-def build_http_app(c: Any, path: str = "/mcp", host: str = "0.0.0.0") -> tuple[Any, Any]:  # noqa: S104
+def build_http_app(c: Any, path: str = "/mcp", host: str = "0.0.0.0") -> tuple[Any, Any]:  # noqa: S104  # nosec B104
     """Streamable-HTTP ASGI app guarded by BearerGate. Returns (asgi_app, server)."""
     server = build_server(c)
     kwargs: dict[str, Any] = {"streamable_http_path": path, "stateless_http": True, "json_response": True}

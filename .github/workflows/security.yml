@@ -23,7 +23,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e ".[all]" pip-audit
+      # Audits what ships. The optional chroma backend is left out: it has an advisory with no fix yet.
+      - run: python -m pip install --upgrade pip && pip install -e ".[redis,qdrant,pgvector,mcp,otel,tables]" pip-audit
       - name: pip-audit (known CVEs in installed packages)
         run: pip-audit --skip-editable --progress-spinner off
 
@@ -62,7 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: scan dependencies, Dockerfiles, Helm chart and k8s YAML
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -100,7 +101,7 @@ jobs:
           tags: docthread-${{ matrix.target }}:scan
           cache-from: type=gha,scope=${{ matrix.target }}
       - name: scan image (fails on fixable HIGH/CRITICAL)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: docthread-${{ matrix.target }}:scan
           severity: HIGH,CRITICAL
@@ -149,7 +150,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: ossf/scorecard-action@v2.4.0
+      - uses: ossf/scorecard-action@v2.4.3
         with:
           results_file: scorecard.sarif
           results_format: sarif

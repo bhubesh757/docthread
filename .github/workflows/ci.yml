@@ -51,7 +51,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           cache: pip
-      - run: pip install -e ".[dev]" pytest-cov
+      - run: pip install -e ".[dev,redis]" pytest-cov
       - name: unit + integration tests with coverage
         run: pytest -m "not live" --cov=docthread --cov-report=term-missing:skip-covered --cov-report=xml
       - name: upload coverage

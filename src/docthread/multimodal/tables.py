@@ -181,7 +181,7 @@ def register_table(
         conn.executescript(CATALOG_DDL)
         conn.execute(f'DROP TABLE IF EXISTS "{table}"')
         conn.execute(f'CREATE TABLE "{table}" ({col_sql})')
-        conn.executemany(f'INSERT INTO "{table}" VALUES ({", ".join("?" * len(cols))})', body)
+        conn.executemany(f'INSERT INTO "{table}" VALUES ({", ".join("?" * len(cols))})', body)  # nosec B608
         conn.execute(
             "INSERT OR REPLACE INTO _docthread_tables (name, source, groups, columns, row_count, registered_by)"
             " VALUES (?, ?, ?, ?, ?, ?)",
