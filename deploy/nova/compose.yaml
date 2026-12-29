@@ -13,7 +13,7 @@ x-app: &app
     DOCTHREAD_VECTOR_STORE: qdrant
     DOCTHREAD_VECTOR_URL: http://qdrant:6333
     DOCTHREAD_QUEUE_BACKEND: rq
-    DOCTHREAD_SESSION_STORE: redis
+    DOCTHREAD_SESSION_STORE: sqlite   # means "SQL": uses DOCTHREAD_DATABASE_URL, so PostgreSQL here
     DOCTHREAD_SQL_ROUTE_DB: /data/brightvale.db
     # Free model providers allow only a few requests a minute: skip the extra grading call. Rewrite resolves follow-ups.
     DOCTHREAD_CRAG_ENABLED: "false"
