@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Button } from "../components/ui/Button";
 import { Badge, Card, CardHeader, Field, Input, PageHeader } from "../components/ui/primitives";
 import { api } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { LlmKeyCard } from "../components/settings/LlmKeyCard";
 import { getApiBase, getGrafanaUrl, setApiBase, setGrafanaUrl, type ThemePref } from "../lib/settings";
 import { useTheme } from "../lib/theme";
 import { toast } from "../lib/toast";
@@ -19,6 +21,7 @@ const describe = (v: unknown): string => (v && typeof v === "object" ? Object.va
 
 export function SettingsPage() {
   const qc = useQueryClient();
+  const { me } = useAuth();
   const { pref, setPref } = useTheme();
   const [base, setBase] = useState(getApiBase());
   const [grafana, setGrafana] = useState(getGrafanaUrl());
@@ -34,8 +37,10 @@ export function SettingsPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 sm:px-6 lg:py-8">
-      <PageHeader title="Settings" description="Stored in this browser only." />
+      <PageHeader title="Settings" description="Connection and theme are stored in this browser. The API key is stored on the server." />
       <div className="space-y-6">
+        {me?.role === "owner" && <LlmKeyCard />}
+
         <Card>
           <CardHeader title="Connection" />
           <div className="space-y-4 p-5">

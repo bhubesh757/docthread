@@ -29,6 +29,15 @@ import type {
   User,
 } from "./types";
 
+export interface LlmSettings {
+  source: "saved" | "environment";
+  provider: string;
+  model: string;
+  base_url: string;
+  key_hint: string;
+  providers: { id: string; label: string; default_model: string }[];
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
@@ -164,6 +173,12 @@ export class DocThreadApi {
   exchangeKey = (apiKey: string) =>
     this.request<Token>("/v1/auth/token", { method: "POST", json: { api_key: apiKey }, auth: false });
   me = () => this.request<Me>("/v1/auth/me");
+
+  // --- answering model (server owner) ------------------------------------------------------------
+  llmSettings = () => this.request<LlmSettings>("/v1/admin/llm");
+  saveLlm = (body: { provider: string; api_key: string; model?: string; base_url?: string }) =>
+    this.request<LlmSettings>("/v1/admin/llm", { method: "POST", json: body });
+  clearLlm = () => this.request<LlmSettings>("/v1/admin/llm", { method: "DELETE" });
 
   // --- chat --------------------------------------------------------------------------------------
   chat = (body: ChatRequest) => this.request<Answer>("/v1/chat", { method: "POST", json: { ...body, stream: false } });

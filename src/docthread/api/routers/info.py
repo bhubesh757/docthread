@@ -9,8 +9,14 @@ from fastapi import APIRouter, Depends
 from docthread import __version__
 from docthread.api.deps import get_container
 from docthread.api.schemas import InfoOut
+from docthread.providers import llm_settings
 
 router = APIRouter(prefix="/v1", tags=["info"])
+
+
+def _active_llm(c: Any) -> str:
+    st = llm_settings.status(c)
+    return f"{st['provider']}:{st['model']}"
 
 
 def build_info(c: Any) -> InfoOut:
@@ -19,7 +25,7 @@ def build_info(c: Any) -> InfoOut:
     return InfoOut(
         version=__version__,
         mode=s.mode,
-        llm=f"{s.llm_provider}:{s.llm_model}",
+        llm=_active_llm(c),
         embedder=f"{s.embedding_provider}:{embed_model}",
         vector_store=s.vector_store,
         oidc_login_url=s.oidc_login_url if s.oidc_issuer else None,

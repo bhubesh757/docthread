@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from functools import cached_property
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from docthread.config import Settings, get_settings
 from docthread.core.db import Database
 from docthread.core.models import SearchFilter
 from docthread.prompts.registry import PromptRegistry
 from docthread.providers.embeddings import Embedder, build_embedder
-from docthread.providers.llm import ResilientLLM, build_llm
+from docthread.providers.llm import ResilientLLM
 from docthread.retrieval.bm25 import BM25Index
 from docthread.vectorstores.base import VectorStore
 
@@ -46,7 +46,9 @@ class DocThread:
     # ---- providers
     @cached_property
     def llm(self) -> ResilientLLM:
-        return build_llm(self.settings)
+        from docthread.providers.llm_settings import SwitchableLLM
+
+        return cast(ResilientLLM, SwitchableLLM(self))
 
     @cached_property
     def embedder(self) -> Embedder:
