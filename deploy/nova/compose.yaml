@@ -14,6 +14,7 @@ x-app: &app
     DOCTHREAD_VECTOR_URL: http://qdrant:6333
     DOCTHREAD_QUEUE_BACKEND: rq
     DOCTHREAD_SESSION_STORE: redis
+    DOCTHREAD_SQL_ROUTE_DB: /data/brightvale.db
   read_only: true
   tmpfs: ["/tmp"]
   security_opt: ["no-new-privileges:true"]
