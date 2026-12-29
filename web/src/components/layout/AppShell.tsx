@@ -13,7 +13,7 @@ function Logo({ compact }: { compact?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
       <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-primary to-accent text-sm font-bold text-white shadow-sm">
-        S
+        D
       </div>
       {!compact && <span className="text-base font-semibold tracking-tight">DocThread</span>}
     </div>
