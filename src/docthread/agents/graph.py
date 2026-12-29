@@ -353,6 +353,8 @@ class AskPipeline:
         usage = Usage()
         if forced:
             route, reason = forced, "requested in options.route"
+        elif not self._setting("router_enabled", True):
+            route, reason = "documents", "routing is off"
         else:
             data, usage = call_json(self.c, "route@v1", "route", {"question": s["query"]}, tables=SQL_TABLES)
             route = str((data or {}).get("route") or "documents")

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { copyText, cn, formatPercent } from "../../lib/utils";
 import { Badge } from "../ui/primitives";
 import { Markdown } from "./Markdown";
+import { Generating } from "./Generating";
 import { followUps, type ChatMessage } from "./types";
 
 function confidenceTone(c: number) {
@@ -80,11 +81,7 @@ export function MessageView({
             {message.content ? (
               <Markdown content={message.content} chunkIds={message.citations.map((c) => c.chunk_id)} citationCount={message.citations.length} onCitation={(i) => onCitation(message, i)} />
             ) : streaming ? (
-              <div className="flex gap-1" aria-label="Thinking">
-                {[0, 1, 2].map((i) => (
-                  <span key={i} className="h-2 w-2 animate-pulse rounded-full bg-primary/60" style={{ animationDelay: `${i * 150}ms` }} />
-                ))}
-              </div>
+              <Generating retrieved={message.retrieved} />
             ) : null}
             {streaming && message.content && <span className="ml-0.5 inline-block h-4 w-2 animate-blink bg-primary align-middle" aria-hidden />}
             {message.status === "stopped" && <p className="mt-2 text-xs italic text-muted-fg">Stopped by you.</p>}

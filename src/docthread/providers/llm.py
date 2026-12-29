@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -265,6 +266,18 @@ class FakeLLM:
 # --------------------------------------------------------------------------- real providers
 
 
+def _limit_wait_s(status: int, body: str, cap: float = 65.0) -> float | None:
+    """Seconds to wait when the provider names when a rate limit lifts, if that is soon."""
+    if status != 429:
+        return None
+    try:
+        at_ms = float(json.loads(body)["error"]["retryAtMs"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    wait = at_ms / 1000 - time.time()
+    return max(wait, 0.0) + 1.0 if wait <= cap else None
+
+
 class OpenAICompatLLM:
     """OpenAI chat completions API. Also works for Ollama (/v1), vLLM, LM Studio and Azure-style gateways."""
 
@@ -307,12 +320,19 @@ class OpenAICompatLLM:
         max_tokens: int = 800,
         temperature: float = 0.0,
     ) -> LLMResult:
-        try:
-            r = self.client.post(
+        def post() -> httpx.Response:
+            return self.client.post(
                 f"{self.base_url}/chat/completions",
                 headers=self.headers,
                 json=self._payload(messages, json_mode, max_tokens, temperature, False),
             )
+
+        try:
+            r = post()
+            wait = _limit_wait_s(r.status_code, r.text) if r.status_code == 429 else None
+            if wait is not None:
+                time.sleep(wait)
+                r = post()
         except httpx.HTTPError as exc:
             raise ProviderError(f"{self.model}: {exc}") from exc
         if r.status_code >= 400:
@@ -336,17 +356,24 @@ class OpenAICompatLLM:
     ) -> Iterator[str]:
         body = self._payload(messages, False, max_tokens, 0.0, True)
         try:
-            with self.client.stream(
-                "POST", f"{self.base_url}/chat/completions", headers=self.headers, json=body
-            ) as r:
-                if r.status_code >= 400:
-                    raise ProviderError(f"{self.model}: HTTP {r.status_code}")
-                for line in r.iter_lines():
-                    if not line.startswith("data: ") or line.endswith("[DONE]"):
-                        continue
-                    delta = json.loads(line[6:])["choices"][0]["delta"].get("content")
-                    if delta:
-                        yield delta
+            for attempt in (0, 1):
+                with self.client.stream(
+                    "POST", f"{self.base_url}/chat/completions", headers=self.headers, json=body
+                ) as r:
+                    if r.status_code >= 400:
+                        if attempt == 0 and r.status_code == 429:
+                            wait = _limit_wait_s(429, r.read().decode())
+                            if wait is not None:
+                                time.sleep(wait)
+                                continue
+                        raise ProviderError(f"{self.model}: HTTP {r.status_code}")
+                    for line in r.iter_lines():
+                        if not line.startswith("data: ") or line.endswith("[DONE]"):
+                            continue
+                        delta = json.loads(line[6:])["choices"][0]["delta"].get("content")
+                        if delta:
+                            yield delta
+                    return
         except httpx.HTTPError as exc:
             raise ProviderError(f"{self.model}: {exc}") from exc
 

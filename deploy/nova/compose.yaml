@@ -18,6 +18,7 @@ x-app: &app
     # Free model providers allow only a few requests a minute: skip the extra grading and rewrite calls.
     DOCTHREAD_CRAG_ENABLED: "false"
     DOCTHREAD_QUERY_TRANSFORM: none
+    DOCTHREAD_ROUTER_ENABLED: "false"
     DOCTHREAD_LLM_TIMEOUT_S: "60"
   read_only: true
   tmpfs: ["/tmp"]

@@ -69,6 +69,7 @@ class Settings(BaseSettings):
     rrf_k: int = 60
     vector_weight: float = 1.0
     bm25_weight: float = 1.0
+    router_enabled: bool = True  # False: every question goes to document search, with no model call to route it
     reranker: Literal["none", "lexical", "llm", "cross-encoder"] = "lexical"
     query_transform: Literal["none", "rewrite", "multi-query", "hyde", "decompose"] = "rewrite"
     min_relevance: float = 0.15
