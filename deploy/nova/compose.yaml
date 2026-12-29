@@ -82,6 +82,37 @@ services:
     mem_limit: 500m
     restart: unless-stopped
 
+  mcp:
+    <<: *app
+    image: ghcr.io/bhubesh757/docthread-api:${TAG:-main}
+    command: ["docthread", "mcp", "--http", "--host", "0.0.0.0", "--port", "8765"]
+    mem_limit: 300m
+    healthcheck: {disable: true}
+    ports: ["127.0.0.1:8865:8765"]
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../prometheus/rules:/etc/prometheus/rules:ro
+      - prom-data:/prometheus
+    ports: ["127.0.0.1:9300:9090"]
+    mem_limit: 300m
+    restart: unless-stopped
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:3300:3000"]
+    mem_limit: 300m
+    restart: unless-stopped
+
   tunnel:
     image: cloudflare/cloudflared:latest
     command: ["tunnel", "--no-autoupdate", "--url", "http://api:8000"]
@@ -101,3 +132,5 @@ volumes:
   pg-data:
   redis-data:
   qdrant-data:
+  prom-data:
+  grafana-data:
