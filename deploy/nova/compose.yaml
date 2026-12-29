@@ -15,6 +15,10 @@ x-app: &app
     DOCTHREAD_QUEUE_BACKEND: rq
     DOCTHREAD_SESSION_STORE: redis
     DOCTHREAD_SQL_ROUTE_DB: /data/brightvale.db
+    # Free model providers allow only a few requests a minute: skip the extra grading and rewrite calls.
+    DOCTHREAD_CRAG_ENABLED: "false"
+    DOCTHREAD_QUERY_TRANSFORM: none
+    DOCTHREAD_LLM_TIMEOUT_S: "60"
   read_only: true
   tmpfs: ["/tmp"]
   security_opt: ["no-new-privileges:true"]
