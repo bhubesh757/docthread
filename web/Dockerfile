@@ -13,7 +13,7 @@ RUN npm ci --no-audit --no-fund
 COPY . .
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
 # Where nginx forwards API calls: the API service name in Compose or Kubernetes.
 ENV DOCTHREAD_API_URL=http://api:8000 \
     NGINX_ENVSUBST_FILTER=^DOCTHREAD_ \
