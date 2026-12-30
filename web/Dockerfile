@@ -6,7 +6,7 @@
 #   docker run --rm -p 8080:8080 -e DOCTHREAD_API_URL=http://host.docker.internal:8000 docthread-web
 #   open http://localhost:8080/app/
 
-FROM node:22-alpine AS build
+FROM node:26-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
